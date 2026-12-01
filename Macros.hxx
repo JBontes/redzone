@@ -282,50 +282,50 @@ __device__ uint32_t ActiveMask() {
 #define printonceif(predicate, format, ...) do {} while (0) //do nothing
 #define printwarpif(predicate, format, ...) do {} while (0) //do nothing
 #define alwaysprintif(predicate, format, ...) do { } while (0)
-#define alwaysprint(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintonce(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintwarp(format, ...) do { print(format, __VA_ARGS__); } while (0)
+#define alwaysprint(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintonce(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintwarp(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
 #else
 #ifdef __CUDA_ARCH__
-#define print(format, ...) do { printf("c T:%02i W:%02i B:%02i Line:%4i " format "", ThreadId(), WarpId(), blockIdx.x, __LINE__, __VA_ARGS__); } while (0)
+#define print(format, ...) do { printf("c T:%02i W:%02i B:%02i Line:%4i " format "", ThreadId(), WarpId(), blockIdx.x, __LINE__, ##__VA_ARGS__); } while (0)
 
-#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while (0)
-#define alwaysprint(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintonce(format, ...) if (ThreadId() == 0) do { print(format, __VA_ARGS__); } while(0) 
-#define alwaysprintwarp(format, ...) if (LaneId() == 0) do { print(format, __VA_ARGS__); } while(0) 
-#define alwaysprintwarpif(predicate, format, ...) if (LaneId() == 0 && predicate) do { print(format, __VA_ARGS__); } while(0) 
-#define printn(format, ...) do { print(format "\n", __VA_ARGS__); } while (0)
-#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while(0)
-#define printonceif(predicate, format, ...) do { if(predicate && ThreadId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
+#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while (0)
+#define alwaysprint(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintonce(format, ...) if (ThreadId() == 0) do { print(format, ##__VA_ARGS__); } while(0) 
+#define alwaysprintwarp(format, ...) if (LaneId() == 0) do { print(format, ##__VA_ARGS__); } while(0) 
+#define alwaysprintwarpif(predicate, format, ...) if (LaneId() == 0 && predicate) do { print(format, ##__VA_ARGS__); } while(0) 
+#define printn(format, ...) do { print(format "\n", ##__VA_ARGS__); } while (0)
+#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while(0)
+#define printonceif(predicate, format, ...) do { if(predicate && ThreadId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
 
 #else
 #ifdef _DEBUG
-#define print(format, ...) do { printf("c CPU Line:%4i " format "\n", __LINE__, __VA_ARGS__); } while (0)
-#define printn(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while (0)
-#define alwaysprint(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintonce(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintwarp(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while(0)
-#define printonceif(predicate, format, ...) do { if((predicate) && ThreadId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
+#define print(format, ...) do { printf("c CPU Line:%4i " format "\n", __LINE__, ##__VA_ARGS__); } while (0)
+#define printn(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while (0)
+#define alwaysprint(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintonce(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintwarp(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while(0)
+#define printonceif(predicate, format, ...) do { if((predicate) && ThreadId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
 #else
-#define print(format, ...) do { fprintf(stderr, "c CPU Line:%4i " format "", __LINE__, __VA_ARGS__); } while (0)
-#define printn(format, ...) do { print(format, __VA_ARGS__); } while (0)  
-#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define printif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while(0)
-#define printonceif(predicate, format, ...) do { if constexpr(predicate) { if(ThreadId() == 0) { print(format, __VA_ARGS__); }}} while(0)
-#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, __VA_ARGS__); } } while(0)
-#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, __VA_ARGS__); } } while (0)
-#define alwaysprint(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintonce(format, ...) do { print(format, __VA_ARGS__); } while (0)
-#define alwaysprintwarp(format, ...) do { print(format, __VA_ARGS__); } while (0)
+#define print(format, ...) do { fprintf(stderr, "c CPU Line:%4i " format "", __LINE__, ##__VA_ARGS__); } while (0)
+#define printn(format, ...) do { print(format, ##__VA_ARGS__); } while (0)  
+#define printonce(format, ...) do { if (ThreadId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printwarp(format, ...) do { if (LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define printif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while(0)
+#define printonceif(predicate, format, ...) do { if constexpr(predicate) { if(ThreadId() == 0) { print(format, ##__VA_ARGS__); }}} while(0)
+#define printwarpif(predicate, format, ...) do { if(predicate && LaneId() == 0) { print(format, ##__VA_ARGS__); } } while(0)
+#define alwaysprintif(predicate, format, ...) do { if(predicate) { print(format, ##__VA_ARGS__); } } while (0)
+#define alwaysprint(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintonce(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
+#define alwaysprintwarp(format, ...) do { print(format, ##__VA_ARGS__); } while (0)
 #endif
 #endif
 #endif
@@ -336,11 +336,11 @@ __device__ uint32_t ActiveMask() {
 #ifdef _DEBUG
 #ifdef __CUDA_ARCH__
 #define assert1(test) do { if(!(test)) { printf("B:%i T:%i: assert failed in line %i and file %s\n", blockIdx.x, ThreadId(), __LINE__, __FILE__); assert(false); }} while (0)
-#define assert2(test, format, ...)  do { if(!(test)) { printf("B:%i, T:%i: assert failed in line %i and file %s\n" format "\n", blockIdx.x, ThreadId(), __LINE__, __FILE__, __VA_ARGS__); assert(false); }} while (0)
+#define assert2(test, format, ...)  do { if(!(test)) { printf("B:%i, T:%i: assert failed in line %i and file %s\n" format "\n", blockIdx.x, ThreadId(), __LINE__, __FILE__, ##__VA_ARGS__); assert(false); }} while (0)
 #define assertAllEqual(test) do { if (__ballot_sync(__activemask(), 1) != -1 || __ballot_sync(Everyone, __shfl_sync(Everyone, (int)(test), 0) == (int)(test)) != -1 ) { print("assert failed: activemask = $%x, value: %i not equal across the warp", __ballot_sync(__activemask(), 1), (int)(test)); } } while (0)
 #else
 #define assert1(test) do { if(!(test)) { printf("CPU: assert failed in line %i and file %s\n", __LINE__, __FILE__); }} while (0)
-#define assert2(test, format, ...) do { if(!(test)) { printf("CPU: assert failed in line %i and file %s\n" format "\n", __LINE__, __FILE__, __VA_ARGS__);  }} while (0)
+#define assert2(test, format, ...) do { if(!(test)) { printf("CPU: assert failed in line %i and file %s\n" format "\n", __LINE__, __FILE__, ##__VA_ARGS__);  }} while (0)
 #define assertAllEqual(test) do {} while (0)
 #endif
 #else
@@ -448,17 +448,17 @@ enum threadprint { all_, once_, warp_ };
 template <bool DoPrint = true, threadprint ThreadPrint = all_>
 __host__ __device__ void displayif(const bool predicate, const char* fmt, ...) {
     if constexpr (DoPrint) {
-        auto DoPrint = predicate;
+        auto PrintNow = predicate; //must not be named DoPrint: that shadows the template parameter (an error in GCC/Clang)
         if constexpr (ThreadPrint == once_) {
-            DoPrint = (ThreadId() == 0);
+            PrintNow = PrintNow && (ThreadId() == 0);
         } else if constexpr (ThreadPrint == warp_) {
-            DoPrint = (LaneId() == 0);
+            PrintNow = PrintNow && (LaneId() == 0);
         } else if constexpr (ThreadPrint == all_) {
-            DoPrint = true;
+            //every thread prints if the predicate holds
         } else {
             static_assert((ThreadPrint >= all_) && (ThreadPrint <= warp_));
         }
-        if (DoPrint) {
+        if (PrintNow) {
             va_list args;
             va_start(args, fmt);
             printf("c T:%02i W:%02i B:%02i Line:%4i ", ThreadId(), WarpId(), blockIdx.x, __LINE__);
@@ -753,7 +753,7 @@ static_assert((uint32_t)(LogLevel) <= 3, "LogLevel out of bounds"); \
 static_assert((uint32_t)(AskedLogLevel) <= 3, "requested Loglevel out of bounds"); \
 do {                                              \
     if constexpr((LogLevel) >= (AskedLogLevel)) { \
-        printf("c " format "\n", __VA_ARGS__); \
+        printf("c " format "\n", ##__VA_ARGS__); \
     }                                             \
 } while (0)
 
@@ -762,7 +762,7 @@ static_assert((uint32_t)(LogLevel) <= 3, "LogLevel out of bounds"); \
 static_assert((uint32_t)(AskedLogLevel) <= 3, "requested Loglevel out of bounds"); \
 do {                                              \
     if constexpr((LogLevel) >= (AskedLogLevel)) { \
-        if (Predicate) { printf("c " format "\n", __VA_ARGS__); } \
+        if (Predicate) { printf("c " format "\n", ##__VA_ARGS__); } \
     }                                             \
 } while (0)
 

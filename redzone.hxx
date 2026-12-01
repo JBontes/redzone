@@ -6,6 +6,7 @@
 #include <thrust/execution_policy.h>
 #include <cuda/pipeline>
 #include <cuda/atomic>
+#include <cstdint>
 #include <cooperative_groups.h>
 #include "DataStruct.hxx"
 namespace cg = cooperative_groups;
@@ -501,7 +502,7 @@ __device__ int LoadBalance(int run, const int* SharedCount) {
     const auto tid = LaneId() + Start;
 
     //Find the smallest index that is >= than start
-    auto MinIndex = MAXINT32;
+    auto MinIndex = INT32_MAX;
     #pragma unroll
     for (auto r = 0, lid = int(LaneId()); r < runs; r++, lid += warpsize) {
         if ((lid < n) && (SharedCount[lid] >= Start)) { MinIndex = lid; }
