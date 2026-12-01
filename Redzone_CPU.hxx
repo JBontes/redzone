@@ -11,14 +11,17 @@
 static constexpr auto deleted = 0x8000'0000;
 
 __host__ void phase1_mark_redzone(int* removals, const int start, const int end, const int redzonestart) {
-    //Another thread may set the deleted bit of removals[i] while we read it (it marks removals[r - z]),
-    //so both the read and the bit-set must be atomic, otherwise this is a data race (undefined behaviour).
+    //The thread handling removal r sets the deleted bit of removals[r - z] while the thread that owns entry r - z
+    //reads it, so both accesses must be atomic, otherwise this is a data race (undefined behaviour).
+    //removals has no duplicates, so every entry has at most one writer: a relaxed load + store (no read-modify-write)
+    //is enough, and compiles to plain loads and stores on x86 and ARM (fetch_or would be a locked instruction).
     //Relaxed ordering suffices: the join at the end of the parallel_for orders phase 1 before phase 2.
     for (auto i = start; i < end; i++) {
         const auto dest = std::atomic_ref<int>(removals[i]).load(std::memory_order_relaxed) & int(~deleted);
         const auto rz_index = dest - redzonestart;
         if (rz_index >= 0) {
-            std::atomic_ref<int>(removals[rz_index]).fetch_or(int(deleted), std::memory_order_relaxed);
+            auto mark = std::atomic_ref<int>(removals[rz_index]);
+            mark.store(mark.load(std::memory_order_relaxed) | int(deleted), std::memory_order_relaxed);
         }
     } //for i
 }

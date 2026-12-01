@@ -133,17 +133,20 @@ __device__ void RemoveFromList(T* List, const int Length, int* Removals, const i
     //Mark all those items as invalid.
     printonceif(DebugPrint, "Start Phase 1: mark all removal items inside the redzone\n");
     printonceif(DebugPrint, "RedZoneStart = %i, FalseCount = %i, removeCount = %i\n", RedZoneStart, Length, RemoveCount);
-    //Another thread may set the InvalidSource bit of Removals[i] while we read it (it marks Removals[r - z]),
-    //so both the read and the bit-set must be atomic, otherwise this is a data race.
-    //Relaxed ordering suffices: the __syncthreads() below orders phase 1 before phase 2.
+    //The thread handling removal r sets the InvalidSource bit of Removals[r - z] while the thread that owns entry r - z
+    //reads it, so both accesses must be atomic, otherwise this is a data race.
+    //Removals has no duplicates, so every entry has at most one writer: a relaxed load + store (no read-modify-write)
+    //is enough and avoids an atomic instruction. Relaxed ordering suffices: the __syncthreads() below orders phase 1 before phase 2.
+    using RemovalRef = cuda::atomic_ref<int, cuda::thread_scope_block>;
     for (auto i = ThreadId(); i < RemoveCount; i += BlockSize()) {
-        const auto dest = DestIndex(cuda::atomic_ref<int, cuda::thread_scope_block>(Removals[i]).load(cuda::memory_order_relaxed));
+        const auto dest = DestIndex(RemovalRef(Removals[i]).load(cuda::memory_order_relaxed));
         if (dest >= RedZoneStart) {
             printif(DebugPrint, "Item[%i]:$%x(%i) Source[%i] = removed\n", i, dest, dest, dest - RedZoneStart);
             //mark the invalid status of the source in the destination for performance reasons
-            const auto old = cuda::atomic_ref<int, cuda::thread_scope_block>(Removals[dest - RedZoneStart]).fetch_or(int(InvalidSource), cuda::memory_order_relaxed);
+            auto mark = RemovalRef(Removals[dest - RedZoneStart]);
+            const auto old = mark.load(cuda::memory_order_relaxed);
             assert2((old & InvalidSource) == 0, "Oops, trying to remove an item[%i] that is already removed", dest - RedZoneStart);
-            (void)old;
+            mark.store(old | int(InvalidSource), cuda::memory_order_relaxed);
         }
     } // for
     __syncthreads();
