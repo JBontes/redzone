@@ -445,8 +445,18 @@ __device__ inline void memcpy_async(T* dest, const T* source, const int size) {
 #endif
 enum threadprint { all_, once_, warp_ };
 
-template <bool DoPrint = true, threadprint ThreadPrint = all_>
-__host__ __device__ void displayif(const bool predicate, const char* fmt, ...) {
+//Format string plus the caller's line number: the implicit conversion from a string literal
+//happens at the call site, so __builtin_LINE() reports the line of the display/displayif call.
+struct display_format_t {
+    const char* fmt;
+    int line;
+    __host__ __device__ display_format_t(const char* const fmt, const int line = __builtin_LINE()) : fmt(fmt), line(line) {}
+};
+
+//Arguments are forwarded to printf as a parameter pack: device-side printf has no vprintf,
+//and passing a va_list to printf prints garbage.
+template <bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
+__host__ __device__ void displayif(const bool predicate, const display_format_t format, const Args... args) {
     if constexpr (DoPrint) {
         auto PrintNow = predicate; //must not be named DoPrint: that shadows the template parameter (an error in GCC/Clang)
         if constexpr (ThreadPrint == once_) {
@@ -459,21 +469,15 @@ __host__ __device__ void displayif(const bool predicate, const char* fmt, ...) {
             static_assert((ThreadPrint >= all_) && (ThreadPrint <= warp_));
         }
         if (PrintNow) {
-            va_list args;
-            va_start(args, fmt);
-            printf("c T:%02i W:%02i B:%02i Line:%4i ", ThreadId(), WarpId(), blockIdx.x, __LINE__);
-            printf(fmt, args);
+            printf("c T:%02i W:%02i B:%02i Line:%4i ", ThreadId(), WarpId(), blockIdx.x, format.line);
+            printf(format.fmt, args...);
         }
     }
 }
 
-template <bool DoPrint = true, threadprint ThreadPrint = all_>
-__host__ __device__ void display(const char* fmt, ...) {
-    if constexpr (DoPrint) {
-        va_list args;
-        va_start(args, fmt);
-        displayif<DoPrint, ThreadPrint>(true, fmt, args);
-    }
+template <bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
+__host__ __device__ void display(const display_format_t format, const Args... args) {
+    displayif<DoPrint, ThreadPrint>(true, format, args...);
 }
 
 #ifdef __CUDA_ARCH__
