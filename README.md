@@ -13,6 +13,14 @@ Because Redzone only moves items that need to be moved to keep the list contiguo
 Drawbacks of Redzone are that it is unstable, i.e.: it will reorder the keep elements in your list; and it needs a list of items to delete (the removal list 
 cannot contain duplicates).
 
+## Requirements on the input
+
+- The removal list must not contain duplicates, and every index must be smaller than the list length.
+- The GPU versions (`RemoveFromList2`, `RemoveFromList_GPUWide`) mark deleted red-zone items by overwriting them with the
+  reserved value `0x8000'0000` (`InvalidSource`). Items in the red zone (the last `k` items of the list) must therefore never hold
+  that value. Debug builds check this in O(k) before phase 1. The CPU version and `RemoveFromList` store the mark in the high bit of the
+  removal indices instead, so they have no such restriction on the data, but indices must be below 2^31.
+
 For more details on the algorithm, its performance, and a proof of correctness, see the paper: [`Redzone paper.pdf`](https://github.com/JBontes/redzone/blob/main/RedZone%20paper.pdf).
 
 # Compile and run

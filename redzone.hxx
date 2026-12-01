@@ -5,6 +5,7 @@
 #include <thrust/remove.h>
 #include <thrust/execution_policy.h>
 #include <cuda/pipeline>
+#include <cuda/atomic>
 #include <cooperative_groups.h>
 #include "DataStruct.hxx"
 namespace cg = cooperative_groups;
@@ -131,12 +132,17 @@ __device__ void RemoveFromList(T* List, const int Length, int* Removals, const i
     //Mark all those items as invalid.
     printonceif(DebugPrint, "Start Phase 1: mark all removal items inside the redzone\n");
     printonceif(DebugPrint, "RedZoneStart = %i, FalseCount = %i, removeCount = %i\n", RedZoneStart, Length, RemoveCount);
+    //Another thread may set the InvalidSource bit of Removals[i] while we read it (it marks Removals[r - z]),
+    //so both the read and the bit-set must be atomic, otherwise this is a data race.
+    //Relaxed ordering suffices: the __syncthreads() below orders phase 1 before phase 2.
     for (auto i = ThreadId(); i < RemoveCount; i += BlockSize()) {
-        const auto dest = DestIndex(Removals[i]);
+        const auto dest = DestIndex(cuda::atomic_ref<int, cuda::thread_scope_block>(Removals[i]).load(cuda::memory_order_relaxed));
         if (dest >= RedZoneStart) {
             printif(DebugPrint, "Item[%i]:$%x(%i) Source[%i] = removed\n", i, dest, dest, dest - RedZoneStart);
-            assert2((Removals[dest - RedZoneStart] & InvalidSource) == 0, "Oops, trying to remove an item[%i] that is already removed", dest - RedZoneStart);
-            Removals[dest - RedZoneStart] |= InvalidSource;  //mark the invalid status of the source in the destination for performance reasons
+            //mark the invalid status of the source in the destination for performance reasons
+            const auto old = cuda::atomic_ref<int, cuda::thread_scope_block>(Removals[dest - RedZoneStart]).fetch_or(int(InvalidSource), cuda::memory_order_relaxed);
+            assert2((old & InvalidSource) == 0, "Oops, trying to remove an item[%i] that is already removed", dest - RedZoneStart);
+            (void)old;
         }
     } // for
     __syncthreads();
@@ -292,12 +298,18 @@ __device__ void RemoveFromList2(T* List, const int Length, int* Removals, const 
     //Mark all those items as invalid.
     printonceif(DebugPrint, "Start Phase 1: mark all removal items inside the redzone\n");
     printonceif(DebugPrint, "RedZoneStart = %i, FalseCount = %i, removeCount = %i\n", RedZoneStart, Length, RemoveCount);
+    #ifdef _DEBUG
+        //Phase 2 tests the red-zone items against the InvalidSource marker, so they must never hold that value.
+    for (auto i = ThreadId(); i < RemoveCount; i += blocksize) {
+        assert2(List[RedZoneStart + i] != InvalidSource, "List[%i] holds the reserved InvalidSource value", RedZoneStart + i);
+    }
+    __syncthreads();
+    #endif
     for (auto i = ThreadId(); i < RemoveCount; i += blocksize) {
         const auto dest = Removals[i];
         if (dest >= RedZoneStart) {
             printif(DebugPrint, "Item[%i]:$%x(%i) Source[%i] = removed\n", i, dest, dest, dest - RedZoneStart);
-            assert2((Removals[dest - RedZoneStart] & InvalidSource) == 0, "Oops, trying to remove an item[%i] that is already removed", dest - RedZoneStart);
-            //atomicOr(&Removals[dest - RedZoneStart], InvalidSource);  //mark the invalid status of the source in the destination for performance reasons
+            assert2(List[dest] != InvalidSource, "Oops, trying to remove an item[%i] that is already removed", dest);
             List[dest] = InvalidSource;
         }
     } // for
@@ -695,12 +707,18 @@ __device__ void RemoveFromList_GPUWide(T* List, const int Length, int* Removals,
     printonceif(DebugPrint, "Start Phase 1: mark all removal items inside the redzone\n");
     printonceif(DebugPrint, "RedZoneStart = %i, FalseCount = %i, removeCount = %i\n", RedZoneStart, Length, RemoveCount);
     
+    #ifdef _DEBUG
+        //Phase 2 tests the red-zone items against the InvalidSource marker, so they must never hold that value.
+    for (auto i = DeviceThreadId(); i < RemoveCount; i += gridsize) {
+        assert2(List[RedZoneStart + i] != InvalidSource, "List[%i] holds the reserved InvalidSource value", RedZoneStart + i);
+    }
+    g.sync();
+    #endif
     for (auto i = DeviceThreadId(); i < RemoveCount; i += gridsize) {
         const auto dest = Removals[i];
         if (dest >= RedZoneStart) {
             printif(DebugPrint, "Item[%i]:$%x(%i) Source[%i] = removed\n", i, dest, dest, dest - RedZoneStart);
-            assert2((Removals[dest - RedZoneStart] & InvalidSource) == 0, "Oops, trying to remove an item[%i] that is already removed", dest - RedZoneStart);
-            //Removals[dest - RedZoneStart] |= InvalidSource;
+            assert2(List[dest] != InvalidSource, "Oops, trying to remove an item[%i] that is already removed", dest);
             List[dest] = InvalidSource;
         }
     } // for
@@ -796,7 +814,7 @@ __device__ void RemoveFromList_GPUWide(T* List, const int Length, int* Removals,
 
         if (isDestOrphan) {
             //We need to store these items, because some of them might reference items that will get orphaned in future iterations
-            assert1((dest & InvalidSource) == InvalidSource);
+            assert1(InvalidSource == source); //source validity is marked in List, not in dest
             assert1(!isSourceOrphan && !isSourceValid);
             assert1(__popc(__match_any_sync(DestOrphanMask, DestOrphanIndex)) == 1); //do not allow duplicate indices
             assert1(CleanDest(dest) < RedZoneStart);

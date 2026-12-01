@@ -5,22 +5,22 @@
 #include <cassert>
 #include <concepts>
 #include <array>
+#include <atomic>
 #include "DataStruct.hxx"
 
 static constexpr auto deleted = 0x8000'0000;
 
 __host__ void phase1_mark_redzone(int* removals, const int start, const int end, const int redzonestart) {
-    assert(sourceorphans.size() == threadcount);
-    assert([&](){ for (auto i = 0; i < threadcount; i++) { if (sourceorphans[i] != 0) { return false } } return true; });
-    auto orphancount = 0;
+    //Another thread may set the deleted bit of removals[i] while we read it (it marks removals[r - z]),
+    //so both the read and the bit-set must be atomic, otherwise this is a data race (undefined behaviour).
+    //Relaxed ordering suffices: the join at the end of the parallel_for orders phase 1 before phase 2.
     for (auto i = start; i < end; i++) {
-        const auto rz_index = (int(removals[i] &(~deleted))) - redzonestart;
+        const auto dest = std::atomic_ref<int>(removals[i]).load(std::memory_order_relaxed) & int(~deleted);
+        const auto rz_index = dest - redzonestart;
         if (rz_index >= 0) {
-            removals[rz_index] |= deleted;
-            orphancount++;
+            std::atomic_ref<int>(removals[rz_index]).fetch_or(int(deleted), std::memory_order_relaxed);
         }
     } //for i
-    //printf("T: %i, orphancount = %i\n", tid, orphancount);
 }
 
 __host__ void phase2_delete_and_collect_orphans(int* list, int* removals, const int start, const int end, const int redzonestart, int* destorphancount, int* sourceorphancount) {
@@ -37,12 +37,12 @@ __host__ void phase2_delete_and_collect_orphans(int* list, int* removals, const 
         const auto isDestOrphan = ((!isSourceValid) && isDestValid);
         
         if (isDestOrphan)[[unlikely]] {
-            assert(!is_source_orphan);
+            assert(!isSourceOrphan);
             removals[start + destcount++] = dest;
         }
         else if (isSourceOrphan)[[unlikely]] {
             const auto source = list[readindex];
-            assert(!is_dest_orphan);
+            assert(!isDestOrphan);
             list[redzonestart + start + sourcecount++] = source;
         }
         else if (isSourceValid && isDestValid)[[likely]] {
@@ -122,6 +122,9 @@ __host__ void phase3b_process_orphans(int* list, const int* const sourceorphans,
         const auto dest   = destorphans  [d_index0 + d_offset++];
         si++; di++;
         list[dest] = source;
+        //Do not advance past the last orphan: the advance below would read
+        //sourceorphancounts[threadcount + 1] and destorphancounts[threadcount + 1], one past the end.
+        if (0 == count) { break; }
         //while, because a row can be empty
         while (si == smax) { s++; s_index0 += stride; s_offset = 0; smax = sourceorphancounts[s + 1]; }
         while (di == dmax) { d++; d_index0 += stride; d_offset = 0; dmax = destorphancounts[d + 1]; }
@@ -162,17 +165,20 @@ void redzone_CPU(int* list, int listsize, int* removals, int removecount, int(&t
     #endif
 
     tbb::parallel_for(tbb::blocked_range<size_t>(0, threadcount), [&](const tbb::blocked_range<size_t>& r) {
-        const auto tid = int(r.begin());
-        const auto start = stride * tid;
-        const auto end = std::min(start + stride, removecount);
-    #ifdef debugprint
-        range[tid][0] = start;
-        range[tid][1] = end;
-    #endif
-    #ifdef debugprint
-        sout.println("phase 1: tid = ", tid, ", start = ", start, ", end = ", end, ", s = ", s, ", e = ", e);
-    #endif
-        phase1_mark_redzone(removals, start, end, listsize - removecount);
+        //TBB may pass a range of several thread ids: process all of them.
+        for (auto t = r.begin(); t != r.end(); ++t) {
+            const auto tid = int(t);
+            const auto start = stride * tid;
+            const auto end = std::min(start + stride, removecount);
+        #ifdef debugprint
+            range[tid][0] = start;
+            range[tid][1] = end;
+        #endif
+        #ifdef debugprint
+            sout.println("phase 1: tid = ", tid, ", start = ", start, ", end = ", end, ", s = ", s, ", e = ", e);
+        #endif
+            phase1_mark_redzone(removals, start, end, listsize - removecount);
+        } //for t
     });
 
     #ifdef debugprint
@@ -184,15 +190,18 @@ void redzone_CPU(int* list, int listsize, int* removals, int removecount, int(&t
     const auto redzonestart = listsize - removecount;
 
     tbb::parallel_for(tbb::blocked_range<size_t>(0, threadcount), [&](const tbb::blocked_range<size_t>& r) {
-        const auto tid = int(r.begin());
-        int* dcounts = &destorphancounts[tid];
-        int* scounts = &sourceorphancounts[tid];
-        const auto start = stride * tid;
-        const auto end = std::min(stride * (tid + 1), removecount);
-        phase2_delete_and_collect_orphans(list, removals, start, end, redzonestart, dcounts, scounts);
-        #ifdef debugprint
-            sout.println("T:", tid, ", dcounts[", tid, "] = ", dcounts[tid], ", scounts[", tid, "] = ", scounts[tid]);
-        #endif
+        //TBB may pass a range of several thread ids: process all of them.
+        for (auto t = r.begin(); t != r.end(); ++t) {
+            const auto tid = int(t);
+            int* dcounts = &destorphancounts[tid];
+            int* scounts = &sourceorphancounts[tid];
+            const auto start = stride * tid;
+            const auto end = std::min(stride * (tid + 1), removecount);
+            phase2_delete_and_collect_orphans(list, removals, start, end, redzonestart, dcounts, scounts);
+            #ifdef debugprint
+                sout.println("T:", tid, ", dcounts[", tid, "] = ", dcounts[tid], ", scounts[", tid, "] = ", scounts[tid]);
+            #endif
+        } //for t
     });
     #ifdef debugprint
         auto st = 0;
@@ -225,8 +234,11 @@ void redzone_CPU(int* list, int listsize, int* removals, int removecount, int(&t
    
     std::vector<work_section_t> output(threadcount);
     tbb::parallel_for(tbb::blocked_range<size_t>(0, threadcount), [&](const tbb::blocked_range<size_t>& r) {
-        const auto tid = int(r.begin());
-        phase3a_loadbalance(&sourceorphancounts[0], &destorphancounts[0], threadcount, tid, output[tid]);
+        //TBB may pass a range of several thread ids: process all of them.
+        for (auto t = r.begin(); t != r.end(); ++t) {
+            const auto tid = int(t);
+            phase3a_loadbalance(&sourceorphancounts[0], &destorphancounts[0], threadcount, tid, output[tid]);
+        } //for t
     });
     #ifdef debugprint
         for (auto i = 0; i < threadcount; i++) {
@@ -234,10 +246,13 @@ void redzone_CPU(int* list, int listsize, int* removals, int removecount, int(&t
         }
     #endif
     tbb::parallel_for(tbb::blocked_range<size_t>(0, threadcount), [&](const tbb::blocked_range<size_t>& r) {
-        const auto tid = int(r.begin());
-        auto sourceorphans = &list[redzonestart];
-        auto destorphans = &removals[0];
-        phase3b_process_orphans(list, sourceorphans, destorphans, &sourceorphancounts[0], &destorphancounts[0], tid, output[tid], stride);
+        //TBB may pass a range of several thread ids: process all of them.
+        for (auto t = r.begin(); t != r.end(); ++t) {
+            const auto tid = int(t);
+            auto sourceorphans = &list[redzonestart];
+            auto destorphans = &removals[0];
+            phase3b_process_orphans(list, sourceorphans, destorphans, &sourceorphancounts[0], &destorphancounts[0], tid, output[tid], stride);
+        } //for t
     });
     
     const auto phase3_time = timer.current_us();
