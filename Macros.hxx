@@ -1,6 +1,7 @@
 #ifndef _MACRO_H
 #define _MACRO_H
 #include <bit>
+#include <cstddef>
 #include <cuda.h>
 #include <device_launch_parameters.h>
 #include <cuda_runtime.h>
@@ -445,18 +446,38 @@ __device__ inline void memcpy_async(T* dest, const T* source, const int size) {
 #endif
 enum threadprint { all_, once_, warp_ };
 
-//Format string plus the caller's line number: the implicit conversion from a string literal
-//happens at the call site, so __builtin_LINE() reports the line of the display/displayif call.
+//Compile-time format string for display/displayif, used as a template argument:
+//    display<"x = %i, y = %f\n">(x, y);
+//    displayif<"x = %i\n", true, once_>(x > 0, x);
+//The string literal is converted to display_format_t at the call site, so __builtin_LINE() records the
+//caller's line. The constructor must be constexpr, not consteval: with consteval, GCC/nvcc report the
+//constructor's own line instead.
+template <std::size_t N>
 struct display_format_t {
-    const char* fmt;
-    int line;
-    __host__ __device__ display_format_t(const char* const fmt, const int line = __builtin_LINE()) : fmt(fmt), line(line) {}
+    char fmt[N] {};
+    int line = 0;
+    __host__ __device__ constexpr display_format_t(const char (&s)[N], const int line = __builtin_LINE()) : line(line) {
+        for (std::size_t i = 0; i < N; i++) { fmt[i] = s[i]; }
+    }
 };
 
-//Arguments are forwarded to printf as a parameter pack: device-side printf has no vprintf,
-//and passing a va_list to printf prints garbage.
-template <bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
-__host__ __device__ void displayif(const bool predicate, const display_format_t format, const Args... args) {
+template <std::size_t N>
+struct display_string_t { char data[N] {}; };
+
+//Join two string literals at compile time.
+template <std::size_t A, std::size_t B>
+__host__ __device__ constexpr display_string_t<A + B - 1> display_concat(const char (&a)[A], const char (&b)[B]) {
+    display_string_t<A + B - 1> result {};
+    for (std::size_t i = 0; i + 1 < A; i++) { result.data[i] = a[i]; }
+    for (std::size_t i = 0; i < B; i++) { result.data[A - 1 + i] = b[i]; }
+    return result;
+}
+
+//The prefix is joined to the format at compile time, so each message is a single printf call and
+//output from different threads cannot interleave between prefix and message.
+//Arguments are forwarded as a parameter pack (device-side printf has no vprintf).
+template <display_format_t Format, bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
+__host__ __device__ void displayif(const bool predicate, const Args... args) {
     if constexpr (DoPrint) {
         auto PrintNow = predicate; //must not be named DoPrint: that shadows the template parameter (an error in GCC/Clang)
         if constexpr (ThreadPrint == once_) {
@@ -469,15 +490,15 @@ __host__ __device__ void displayif(const bool predicate, const display_format_t 
             static_assert((ThreadPrint >= all_) && (ThreadPrint <= warp_));
         }
         if (PrintNow) {
-            printf("c T:%02i W:%02i B:%02i Line:%4i ", ThreadId(), WarpId(), blockIdx.x, format.line);
-            printf(format.fmt, args...);
+            static constexpr auto format = display_concat("c T:%02i W:%02i B:%02i Line:%4i ", Format.fmt);
+            printf(format.data, ThreadId(), WarpId(), blockIdx.x, Format.line, args...);
         }
     }
 }
 
-template <bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
-__host__ __device__ void display(const display_format_t format, const Args... args) {
-    displayif<DoPrint, ThreadPrint>(true, format, args...);
+template <display_format_t Format, bool DoPrint = true, threadprint ThreadPrint = all_, typename... Args>
+__host__ __device__ void display(const Args... args) {
+    displayif<Format, DoPrint, ThreadPrint>(true, args...);
 }
 
 #ifdef __CUDA_ARCH__
